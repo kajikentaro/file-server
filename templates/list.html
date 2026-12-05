@@ -1,0 +1,12 @@
+{{template "head" "Files"}}
+<h1>Files</h1>
+<p class="path">{{.Path}}</p>
+<div class="card">
+	<ul class="files">{{if ne .Path "/"}}
+		<li><a href="../"><span>../</span></a></li>{{end}}{{range .Entries}}
+		<li><a href="{{.Href}}"><span>{{.Name}}{{if .IsDir}}/{{end}}</span>{{if not .IsDir}}<span class="size">{{size .Size}}</span>{{end}}</a></li>{{else}}
+		<li class="empty">No files yet</li>{{end}}
+	</ul>
+</div>
+<a class="button" href="/">Upload files</a>
+{{template "foot"}}
