@@ -5,6 +5,7 @@
 - ファイルをアップロード（複数ファイルの同時アップロードに対応）
 - ファイルの一覧を表示
 - ファイルのダウンロード
+- スマートフォンでも見やすい画面
 
 ## How to use
 
@@ -42,8 +43,8 @@ Usage of ./file-server:
 
 ```
 # Windows用
-GOOS=windows GOARCH=amd64 go build -o file-server-1.0-windows-amd64.exe main.go
+GOOS=windows GOARCH=amd64 go build -o file-server-1.0-windows-amd64.exe .
 
 # Linux用
-GOOS=linux GOARCH=amd64 go build -o file-server-1.0-linux-amd64 main.go
+GOOS=linux GOARCH=amd64 go build -o file-server-1.0-linux-amd64 .
 ```

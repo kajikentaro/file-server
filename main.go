@@ -3,13 +3,15 @@ package main
 import (
 	"flag"
 	"fmt"
-	"html"
 	"io"
 	"log"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -37,8 +39,7 @@ func main() {
 
 	os.MkdirAll(destDir, os.ModePerm)
 
-	fs := http.FileServer(http.Dir(destDir))
-	http.Handle("/serve/", http.StripPrefix("/serve", cors(fs)))
+	http.Handle("/serve/", http.StripPrefix("/serve", cors(serveFiles(http.Dir(destDir)))))
 	http.HandleFunc("/", index)
 	http.HandleFunc("/upload", upload)
 	log.Printf("File server started. port: %d, target directory: \"%s\"\n", portNum, destDir)
@@ -63,62 +64,110 @@ func upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var uploaded strings.Builder
+	var uploaded []string
 	for _, fileheader := range fileheaders {
-		if err := saveFile(fileheader); err != nil {
+		name, err := saveFile(fileheader)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		uploaded.WriteString("<li>" + html.EscapeString(fileheader.Filename) + "</li>")
+		uploaded = append(uploaded, name)
 	}
 
-	w.Write([]byte(`
-		<html>
-			<head>
-				<title>File upload</title>
-			</head>
-			<body>
-				<p>success</p>
-				<ul>` + uploaded.String() + `</ul>
-				<a href="/serve">view files list</a>
-				<br/>
-				<a href="/">home</a>
-			</body>
-		</html>`))
+	render(w, "uploaded.html", uploaded)
 }
 
-func saveFile(fileheader *multipart.FileHeader) error {
+// saveFile stores an uploaded file in destDir and returns the name it was saved as.
+func saveFile(fileheader *multipart.FileHeader) (string, error) {
 	file, err := fileheader.Open()
 	if err != nil {
-		return fmt.Errorf("open %s: %w", fileheader.Filename, err)
+		return "", fmt.Errorf("open %s: %w", fileheader.Filename, err)
 	}
 	defer file.Close()
 
 	destination := filepath.Base(fileheader.Filename)
 	f, err := os.Create(filepath.Join(destDir, destination))
 	if err != nil {
-		return fmt.Errorf("create file %s: %w", destination, err)
+		return "", fmt.Errorf("create file %s: %w", destination, err)
 	}
 	defer f.Close()
 
 	if _, err := io.Copy(f, file); err != nil {
-		return fmt.Errorf("copy %s: %w", destination, err)
+		return "", fmt.Errorf("copy %s: %w", destination, err)
 	}
-	return nil
+	return destination, nil
 }
 
-func index(writer http.ResponseWriter, request *http.Request) {
-	writer.Write([]byte(`
-		<html>
-			<head>
-				<title>File upload</title>
-			</head>
-			<body>
-				<form method="post" action="/upload" enctype="multipart/form-data">
-					<input type="file" name="upload" multiple>
-					<input type="submit">
-				</form>
-				<a href="/serve">view files list</a>
-			</body>
-		</html>`))
+func index(w http.ResponseWriter, r *http.Request) {
+	render(w, "index.html", nil)
+}
+
+// serveFiles serves the files under root, showing a mobile-friendly list for
+// directories. Everything else, including directories that have an index.html,
+// is left to http.FileServer.
+func serveFiles(root http.FileSystem) http.Handler {
+	fs := http.FileServer(root)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			if entries, ok := listDir(root, r.URL.Path); ok {
+				render(w, "list.html", listPage{Path: r.URL.Path, Entries: entries})
+				return
+			}
+		}
+		fs.ServeHTTP(w, r)
+	})
+}
+
+type listPage struct {
+	Path    string
+	Entries []dirEntry
+}
+
+type dirEntry struct {
+	Name  string
+	Href  string
+	IsDir bool
+	Size  int64
+}
+
+// listDir returns the entries of the directory name, directories first.
+// ok is false when name is not a listable directory.
+func listDir(root http.FileSystem, name string) (entries []dirEntry, ok bool) {
+	d, err := root.Open(name)
+	if err != nil {
+		return nil, false
+	}
+	defer d.Close()
+
+	if info, err := d.Stat(); err != nil || !info.IsDir() {
+		return nil, false
+	}
+	if f, err := root.Open(path.Join(name, "index.html")); err == nil {
+		f.Close()
+		return nil, false
+	}
+
+	infos, err := d.Readdir(-1)
+	if err != nil {
+		return nil, false
+	}
+	for _, info := range infos {
+		href := info.Name()
+		if info.IsDir() {
+			href += "/"
+		}
+		entries = append(entries, dirEntry{
+			Name:  info.Name(),
+			Href:  (&url.URL{Path: href}).String(),
+			IsDir: info.IsDir(),
+			Size:  info.Size(),
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].IsDir != entries[j].IsDir {
+			return entries[i].IsDir
+		}
+		return entries[i].Name < entries[j].Name
+	})
+	return entries, true
 }

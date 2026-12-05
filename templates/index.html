@@ -1,0 +1,10 @@
+{{template "head" "File Server"}}
+<h1>File Server</h1>
+<form class="card" method="post" action="/upload" enctype="multipart/form-data"
+	onsubmit="var b = this.querySelector('button'); b.disabled = true; b.textContent = 'Uploading...';">
+	<label for="upload">Choose files to upload</label>
+	<input type="file" id="upload" name="upload" multiple required>
+	<button type="submit" class="button">Upload</button>
+</form>
+<a class="button secondary" href="/serve/">View files</a>
+{{template "foot"}}

@@ -1,0 +1,11 @@
+{{template "head" "Upload complete"}}
+<h1>Upload complete</h1>
+<div class="card">
+	<p>{{len .}} file(s) uploaded</p>
+	<ul class="files">{{range .}}
+		<li><span>{{.}}</span></li>{{end}}
+	</ul>
+</div>
+<a class="button" href="/">Upload more</a>
+<a class="button secondary" href="/serve/">View files</a>
+{{template "foot"}}
