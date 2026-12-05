@@ -3,11 +3,14 @@ package main
 import (
 	"flag"
 	"fmt"
+	"html"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func cors(fs http.Handler) http.HandlerFunc {
@@ -54,26 +57,21 @@ func upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, fileheader, err := r.FormFile("upload")
-	if err != nil {
-		http.Error(w, "file"+err.Error(), http.StatusInternalServerError)
+	fileheaders := r.MultipartForm.File["upload"]
+	if len(fileheaders) == 0 {
+		http.Error(w, "no files selected", http.StatusBadRequest)
 		return
 	}
-	defer file.Close()
 
-	destination := fileheader.Filename
-	f, err := os.Create(filepath.Join(destDir, destination))
-	if err != nil {
-		http.Error(w, "create file"+err.Error(), http.StatusInternalServerError)
-		return
+	var uploaded strings.Builder
+	for _, fileheader := range fileheaders {
+		if err := saveFile(fileheader); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		uploaded.WriteString("<li>" + html.EscapeString(fileheader.Filename) + "</li>")
 	}
-	defer f.Close()
 
-	_, err = io.Copy(f, file)
-	if err != nil {
-		http.Error(w, "copy"+err.Error(), http.StatusInternalServerError)
-		return
-	}
 	w.Write([]byte(`
 		<html>
 			<head>
@@ -81,11 +79,32 @@ func upload(w http.ResponseWriter, r *http.Request) {
 			</head>
 			<body>
 				<p>success</p>
+				<ul>` + uploaded.String() + `</ul>
 				<a href="/serve">view files list</a>
 				<br/>
 				<a href="/">home</a>
 			</body>
 		</html>`))
+}
+
+func saveFile(fileheader *multipart.FileHeader) error {
+	file, err := fileheader.Open()
+	if err != nil {
+		return fmt.Errorf("open %s: %w", fileheader.Filename, err)
+	}
+	defer file.Close()
+
+	destination := filepath.Base(fileheader.Filename)
+	f, err := os.Create(filepath.Join(destDir, destination))
+	if err != nil {
+		return fmt.Errorf("create file %s: %w", destination, err)
+	}
+	defer f.Close()
+
+	if _, err := io.Copy(f, file); err != nil {
+		return fmt.Errorf("copy %s: %w", destination, err)
+	}
+	return nil
 }
 
 func index(writer http.ResponseWriter, request *http.Request) {
@@ -96,7 +115,7 @@ func index(writer http.ResponseWriter, request *http.Request) {
 			</head>
 			<body>
 				<form method="post" action="/upload" enctype="multipart/form-data">
-					<input type="file" name="upload">
+					<input type="file" name="upload" multiple>
 					<input type="submit">
 				</form>
 				<a href="/serve">view files list</a>
